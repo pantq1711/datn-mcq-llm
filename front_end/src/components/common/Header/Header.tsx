@@ -79,7 +79,7 @@ export default function Header({
                         level={4}
                         className="app-header-brand-title"
                     >
-                        Soạn đề Toán THCS
+                        Soạn đề
                     </Typography.Title>
                 </div>
             </div>
