@@ -369,7 +369,7 @@ phần này: 409 `ASSIGNMENT_OPEN` (bài còn mở), 409 `STATS_NOT_READY` (đã
   - Độ đa dạng (Q1-Q3 ngày 22/10, chỉ `sa`/`tf`, không áp cho `mcq`): prompt gửi model có thêm tối đa 10 câu gần nhất cùng template và cùng dạng câu, ở mọi run và mọi trạng thái (kể cả `duplicate`, `rejected`), chỉ câu `parse_success = TRUE`; `sa` lấy đề, `tf` lấy đề dẫn và 4 ý; không kèm đáp số hay nhãn; mỗi mục (đề, đề dẫn, một ý) cắt tối đa 200 ký tự. Áp cho cả `generate-sync` và job. `experiment_run.prompt_text` giữ prompt gốc (không có danh sách). Dựng lại danh sách của một câu: lấy câu cùng `template_id` và `question_type`, `parse_success = TRUE`, `created_at` nhỏ hơn câu đó, sắp `created_at DESC, id DESC`, lấy 10. Hạn chế: hai lần sinh chạy đồng thời không thấy câu của nhau, và danh sách dựng lại có thể lệch nếu dữ liệu bị sửa sau đó.
   - `quality_check_result.warnings` (V5, JSONB mảng chuỗi): cảnh báo không chặn của bước format (`answer: phân số chưa tối giản`, `label: 4 ý cùng nhãn T`, `statement_a: đã bỏ tiền tố "a)" ở đầu ý`), chỉ ở dòng `check_type = 'format'`, NULL khi không có. Cả sync và job đều ghi; `qcReport.answerWarnings` đọc lại từ cột này. Chạy lại QC ghi đè cột theo kết quả mới (cảnh báo bỏ tiền tố không tái tạo được vì ý đã lưu không còn tiền tố).
   - Chế độ sửa đầu ra LLM (ngày 23/10, chỉ run `production`; run `experiment` giữ giải mã chặt; từ 25/10 mcq mọi run gọi JSON mode kèm schema, cấu hình riêng theo `strategy` của C1/C2/C3 đã gỡ): (1) trước khi giải mã JSON, dấu `\` của lệnh LaTeX chưa nhân đôi trong chuỗi được nhân đôi: `\` trước ký tự không phải escape JSON hợp lệ, `\u` không theo sau bởi 4 chữ số hex, `\b` `\f` `\r` `\t` ngay trước chữ cái ASCII (`\beta`, `\frac`, `\right`, `\times`...), và `\n` chỉ khi đúng một lệnh `\neq` `\ne` `\neg` `\nu` `\not` `\ni` `\nabla` `\nleq` `\ngeq` `\nparallel` (còn lại vẫn là xuống dòng); cảnh báo `json: đã sửa N escape LaTeX (\circ, ...)`. (2) Sau khi giải mã, trường văn bản có số `$` lẻ (không tính `\$`) mà đoạn sau `$` cuối trông như công thức (không có chữ có dấu tiếng Việt, không có từ chỉ gồm 2 chữ cái ASCII trở lên) được tự chèn `$` ở cuối trường, trước dấu câu kết thúc; cảnh báo `<trường>: đã tự đóng $`. Mọi trường hợp lẻ `$` khác vẫn là lỗi format. Cả hai cảnh báo nằm trong `warnings` (V5). Ngoại lệ có chủ đích của quy tắc 6 trong `backend-structure.md`.
-  - MCQ ở run `production` (job, generate-sync, ma trận) gọi Gemini JSON mode kèm schema `McqProductionSchema` (7 trường, lời giải trước `correct_option`), như `sa`/`tf`; run `experiment` vẫn gọi theo `strategy` (`few-shot-structured` có schema riêng).
+  - MCQ ở run `production` (job, generate-sync, ma trận) và (từ 25/10) cả run `experiment` gọi Gemini JSON mode kèm schema `McqProductionSchema` (7 trường). **Mốc 29/11/2026 (phương án 1A, giữ nguyên `prompt_version` `matrix-mcq-v9-draft`):** thứ tự `propertyOrdering` và `required` của `McqProductionSchema` đổi thành `question_text` → `explanation` → `option_a`..`option_d` → `correct_option` để model lập luận xong lời giải rồi mới viết 4 phương án (dữ liệu sinh trước 29/11 có thứ tự `question_text` → `option_a`..`option_d` → `explanation` → `correct_option`; khi phân tích số liệu trước/sau phân biệt theo mốc thời gian hoặc commit, không theo `prompt_version`).
   - `quality_check_result.errors` (V8, JSONB mảng chuỗi): lý do bước format không qua, chỉ dòng `format` có `passed = FALSE`, NULL khi qua. Lỗi giải mã JSON (trước FormatChecker) cũng ghi ở đây, dạng `Không giải mã được JSON hợp lệ từ phản hồi LLM: <chi tiết>`; `generation_job.last_error` của job vẫn giữ chi tiết lỗi giải mã như trước. Cả sync và job đều ghi.
   - `generation_job.prompt_note` (V8): ghi chú nơi tạo job thêm vào prompt. Job sinh câu cho chỗ trong đề: "Đây là câu thứ k/n của ô này: dạng hỏi phải khác các câu còn lại..." (khi ô có từ 2 câu) và, khi lần sinh trước của chỗ đó `format_failed`, "Lần sinh trước bị loại vì: <errors>. Tránh lặp lại lỗi này." (tối đa 300 ký tự). NULL với job thường.
   - Câu `tf` và `sa` không dùng `option_a..d`, `correct_option`; `teacher_review.reviewer_answer`, `final_option` để NULL. Câu `tf` để NULL mức độ cấp câu (`llm_difficulty`, `final_difficulty`, `difficulty_label`, `bank_item.difficulty`): mức độ ghi theo từng ý. `llm_difficulty` của ý là mức mục tiêu khi sinh (Q-5 chốt thế nào áp cho cả hai).
@@ -578,15 +578,17 @@ Quy tắc chung cho mọi JSON dưới đây:
 
 ### 4.1. Sinh câu `mcq` (7 trường, không có độ khó)
 
+Thứ tự (từ 29/11/2026, `McqProductionSchema`): `question_text`, `explanation`, `option_a`, `option_b`, `option_c`, `option_d`, `correct_option`. Lời giải đứng ngay sau đề dẫn và trước 4 phương án để model tính xong kết quả rồi mới viết các phương án và chọn đáp án đúng (trước 29/11 thứ tự là `question_text`, `option_a`..`option_d`, `explanation`, `correct_option`).
+
 ```json
 {
   "question_text": "Nội dung câu hỏi",
+  "explanation": "Giải thích ngắn gọn từng bước và kết quả tính được",
   "option_a": "Phương án A",
   "option_b": "Phương án B",
   "option_c": "Phương án C",
   "option_d": "Phương án D",
-  "correct_option": "A",
-  "explanation": "Giải thích ngắn gọn vì sao đáp án đó đúng"
+  "correct_option": "A"
 }
 ```
 
