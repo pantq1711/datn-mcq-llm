@@ -1,15 +1,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { Alert, Button, Card, Descriptions, Modal, Space, Spin, Table, Tabs, Tag, Typography, message } from "antd";
+import { Alert, Button, Card, Descriptions, Modal, Select, Space, Spin, Table, Tabs, Tag, Typography, message } from "antd";
 import type { ColumnsType } from "antd/es/table";
-import { ArrowLeftOutlined, DeleteOutlined, LockOutlined, ReloadOutlined } from "@ant-design/icons";
+import { ArrowLeftOutlined, DeleteOutlined, DownloadOutlined, LockOutlined, ReloadOutlined } from "@ant-design/icons";
 
 import AssignmentLinkCard from "../components/AssignmentLinkCard";
 import ItemStatsTab from "../components/ItemStatsTab";
 import { AssignmentStatusTag } from "../components/assignmentLabels";
 import { attemptStateLabel, classSummary } from "../utils/labels";
-import { bulkDeleteAttempts, closeAssignment, deleteAssignment, getAssignment } from "../services/assignmentApi";
-import type { Assignment, AttemptRow, PartCode } from "../types/assignment.types";
+import {
+    bulkDeleteAttempts,
+    closeAssignment,
+    deleteAssignment,
+    exportAssignmentScoreboard,
+    getAssignment,
+} from "../services/assignmentApi";
+import type { Assignment, AttemptRow, AttemptState, PartCode } from "../types/assignment.types";
 import { isNameMode } from "../utils/identity";
 import { formatPoints, formatServerTimeShort, formatServerTime } from "../utils/timeFormat";
 import { showApiError } from "../../../utils/apiError";
@@ -40,6 +46,9 @@ export default function AssignmentDetailPage() {
     const [selected, setSelected] = useState<number[]>([]);
     const [busy, setBusy] = useState(false);
     const [tab, setTab] = useState<"scores" | "items">("scores");
+    const [classFilter, setClassFilter] = useState<string[]>([]);
+    const [stateFilter, setStateFilter] = useState<AttemptState[]>([]);
+    const [exporting, setExporting] = useState(false);
 
     // Mỗi lần tăng reloadTick là tải lại bài giao; lần làm mới tự động (silent) không báo lỗi để khỏi làm phiền
     const [reloadTick, setReloadTick] = useState(0);
@@ -85,11 +94,52 @@ export default function AssignmentDetailPage() {
         return () => window.clearInterval(timer);
     }, [isOpen, load]);
 
-    const attempts = data?.attempts ?? [];
+    const attempts = useMemo(() => data?.attempts ?? [], [data?.attempts]);
     const inProgress = attempts.filter((a) => a.state === "in_progress").length;
     const duplicates = attempts.filter((a) => a.duplicate);
+    const filteredAttempts = useMemo(
+        () =>
+            attempts.filter(
+                (a) =>
+                    (classFilter.length === 0 || classFilter.includes(a.classLabel)) &&
+                    (stateFilter.length === 0 || stateFilter.includes(a.state))
+            ),
+        [attempts, classFilter, stateFilter]
+    );
+    const isFiltered = classFilter.length > 0 || stateFilter.length > 0;
     // Chế độ họ tên (quyết định 25/11): cột "Họ và tên" thay cột STT; máy chủ đã sắp theo lớp rồi theo tên
     const nameMode = isNameMode(data?.identityMode);
+
+    const handleExport = async () => {
+        if (!data) return;
+        setExporting(true);
+        try {
+            const { blob, filename } = await exportAssignmentScoreboard(examId, assignmentId, {
+                classLabels: classFilter,
+                states: stateFilter,
+            });
+            const url = window.URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = filename ?? "bang-diem.xlsx";
+            a.click();
+            window.URL.revokeObjectURL(url);
+            message.success("Đã tải file bảng điểm (.xlsx).");
+        } catch (error) {
+            let errorMsg = "Không xuất được bảng điểm.";
+            const resData = (error as { response?: { data?: unknown } })?.response?.data;
+            try {
+                const body = resData instanceof Blob ? JSON.parse(await resData.text()) : resData;
+                const serverMsg = (body as { error?: unknown } | null | undefined)?.error;
+                if (serverMsg) errorMsg = String(serverMsg);
+            } catch {
+                // thân lỗi không phải JSON: giữ câu mặc định
+            }
+            message.error(errorMsg);
+        } finally {
+            setExporting(false);
+        }
+    };
 
     const handleClose = () => {
         if (!data) return;
@@ -301,9 +351,19 @@ export default function AssignmentDetailPage() {
                     className="assignment-scores"
                     title="Bảng điểm"
                     extra={
-                        <Button icon={<ReloadOutlined />} onClick={load}>
-                            Làm mới
-                        </Button>
+                        <Space wrap>
+                            <Button
+                                type="primary"
+                                icon={<DownloadOutlined />}
+                                loading={exporting}
+                                onClick={handleExport}
+                            >
+                                Xuất Excel
+                            </Button>
+                            <Button icon={<ReloadOutlined />} onClick={load}>
+                                Làm mới
+                            </Button>
+                        </Space>
                     }
                 >
                     {data.duplicateCount > 0 && (
@@ -324,6 +384,38 @@ export default function AssignmentDetailPage() {
                             }
                         />
                     )}
+
+                    <div className="assignment-filters">
+                        <Select<string[]>
+                            aria-label="Lọc theo lớp"
+                            className="assignment-filter-select"
+                            mode="multiple"
+                            allowClear
+                            placeholder="Tất cả các lớp"
+                            value={classFilter}
+                            onChange={setClassFilter}
+                            options={data.classes.map((c) => ({ label: c.classLabel, value: c.classLabel }))}
+                        />
+                        <Select<AttemptState[]>
+                            aria-label="Lọc theo trạng thái"
+                            className="assignment-filter-select"
+                            mode="multiple"
+                            allowClear
+                            placeholder="Tất cả trạng thái"
+                            value={stateFilter}
+                            onChange={setStateFilter}
+                            options={[
+                                { label: attemptStateLabel("submitted"), value: "submitted" },
+                                { label: attemptStateLabel("in_progress"), value: "in_progress" },
+                                { label: attemptStateLabel("expired"), value: "expired" },
+                            ]}
+                        />
+                        {isFiltered && (
+                            <Text type="secondary">
+                                Đang hiện {filteredAttempts.length}/{attempts.length} lượt (file Excel xuất đúng danh sách này)
+                            </Text>
+                        )}
+                    </div>
 
                     <div className="assignment-bulk">
                         <div>
@@ -347,15 +439,20 @@ export default function AssignmentDetailPage() {
                         rowKey="attemptId"
                         size="small"
                         columns={columns}
-                        dataSource={attempts}
-                        pagination={attempts.length > 50 ? { pageSize: 50, showSizeChanger: false } : false}
+                        dataSource={filteredAttempts}
+                        pagination={filteredAttempts.length > 50 ? { pageSize: 50, showSizeChanger: false } : false}
                         scroll={{ x: 760 }}
                         rowClassName={(row) => (row.duplicate ? "assignment-row-duplicate" : "")}
                         rowSelection={{
                             selectedRowKeys: selected,
                             onChange: (keys) => setSelected(keys.map(Number)),
                         }}
-                        locale={{ emptyText: "Chưa có học sinh nào vào làm." }}
+                        locale={{
+                            emptyText:
+                                attempts.length === 0
+                                    ? "Chưa có học sinh nào vào làm."
+                                    : "Không có lượt nào khớp bộ lọc.",
+                        }}
                     />
                     <p className="assignment-hint">
                         {nameMode

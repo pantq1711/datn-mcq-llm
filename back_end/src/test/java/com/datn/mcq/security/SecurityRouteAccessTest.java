@@ -90,6 +90,7 @@ class SecurityRouteAccessTest {
         RULES.put("POST /api/exams/{examId}/assignments", Access.TEACHER);
         RULES.put("GET /api/exams/{examId}/assignments", Access.TEACHER);
         RULES.put("GET /api/exams/{examId}/assignments/{assignmentId}", Access.TEACHER);
+        RULES.put("GET /api/exams/{examId}/assignments/{assignmentId}/scoreboard/export", Access.TEACHER);
         RULES.put("POST /api/exams/{examId}/assignments/{assignmentId}/close", Access.TEACHER);
         RULES.put("DELETE /api/exams/{examId}/assignments/{assignmentId}/attempts/{attemptId}", Access.TEACHER);
         RULES.put("POST /api/exams/{examId}/assignments/{assignmentId}/attempts/bulk-delete", Access.TEACHER);

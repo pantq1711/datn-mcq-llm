@@ -1,5 +1,5 @@
 import apiClient from "../../../services/apiClient";
-import type { Assignment, CreateAssignmentPayload, ItemStats } from "../types/assignment.types";
+import type { Assignment, AttemptState, CreateAssignmentPayload, ItemStats } from "../types/assignment.types";
 import { studentPath } from "../studentPath";
 
 // API giáo viên của bài giao trực tuyến (docs/api mục 11.1). Lỗi do axios ném ra, nơi gọi dùng showApiError.
@@ -52,6 +52,53 @@ export async function getItemStats(examId: number | string, assignmentId: number
 export async function recomputeItemStats(examId: number | string, assignmentId: number | string): Promise<ItemStats> {
     const { data } = await apiClient.post<ItemStats>(`${base(examId)}/${assignmentId}/item-stats/recompute`);
     return data;
+}
+
+export interface ScoreboardExportFilter {
+    classLabels?: string[];
+    states?: AttemptState[];
+}
+
+export interface ExportScoreboardResult {
+    blob: Blob;
+    filename?: string;
+}
+
+const parseDispositionFilename = (disposition: unknown): string | undefined => {
+    if (typeof disposition !== "string") return undefined;
+    const utf8 = /filename\*=UTF-8''([^;]+)/i.exec(disposition);
+    if (utf8?.[1]) {
+        try {
+            return decodeURIComponent(utf8[1]);
+        } catch {
+            // thử filename thường bên dưới
+        }
+    }
+    const plain = /filename=["']?([^"';]+)["']?/i.exec(disposition);
+    return plain?.[1]?.trim() || undefined;
+};
+
+/** Xuất bảng điểm bài giao ra file Excel (.xlsx), kèm bộ lọc lớp và trạng thái (docs/api mục 11.1). */
+export async function exportAssignmentScoreboard(
+    examId: number | string,
+    assignmentId: number | string,
+    filter?: ScoreboardExportFilter
+): Promise<ExportScoreboardResult> {
+    const params = new URLSearchParams();
+    for (const label of filter?.classLabels ?? []) {
+        params.append("classLabel", label);
+    }
+    for (const state of filter?.states ?? []) {
+        params.append("state", state);
+    }
+    const resp = await apiClient.get(`${base(examId)}/${assignmentId}/scoreboard/export`, {
+        params,
+        responseType: "blob",
+    });
+    return {
+        blob: resp.data,
+        filename: parseDispositionFilename(resp.headers["content-disposition"]),
+    };
 }
 
 /** Link học sinh mở bài (`<origin>/lam-bai/<mã>`): backend không biết tên miền công khai nên frontend ghép. */

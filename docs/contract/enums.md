@@ -312,8 +312,10 @@ Trạng thái của một lượt làm KHÔNG lưu DB, tính lúc đọc (`Attem
 DB chặn: CHECK hai giá trị; mỗi lượt có đúng một trong `seat_no` / `student_name` (`chk_aa_identity`); `student_name` 2–60 ký
 tự. Service chặn (DB không tự đảm bảo): lượt phải khớp chế độ của bài giao; họ tên đã chuẩn hóa (NFC, gộp khoảng trắng, không
 ký tự điều khiển Cc hay định dạng vô hình Cf). Khóa "trùng" chế độ `name`: lớp + họ tên chữ thường, giữ dấu
-(`AttemptRules.identityKey`, một hàm Java cho báo trùng P2, bảng điểm và thống kê câu). Họ tên chỉ trả ở T3 (chủ bài giao) và
-P2/P3 của chính lượt đó.
+(`AttemptRules.identityKey`, một hàm Java cho báo trùng P2, bảng điểm và thống kê câu). Họ tên chỉ trả ở T3, endpoint xuất
+bảng điểm (`GET /api/exams/{examId}/assignments/{id}/scoreboard/export`, chỉ chủ bài giao, `Cache-Control: no-store`, thoát
+công thức `= + - @ \t \r` trong ô chữ) và P2/P3 của chính lượt đó. Tham số lọc `state` của endpoint xuất bảng điểm dùng đúng
+ba giá trị `submitted`, `in_progress`, `expired` của `AttemptRules.state` (giá trị khác → 400 `INVALID_REQUEST`).
 
 Mã lỗi 409 khi học sinh bắt đầu (`POST /api/public/assignments/{code}/attempts`, P2): `ASSIGNMENT_CLOSED`, `ASSIGNMENT_FULL`,
 `ATTEMPT_IDENTITY_TAKEN` (25/11: đã có lượt cùng lớp + số hoặc cùng lớp + tên và thân yêu cầu không có `confirmDuplicate:
