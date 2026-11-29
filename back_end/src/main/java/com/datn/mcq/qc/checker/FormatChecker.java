@@ -68,11 +68,11 @@ public class FormatChecker {
         checkExplanationDraft(input, errors, warnings);
 
         if (input.validateLatex()) {
-            validateFieldLatex("question_text", input.questionText(), errors, warnings);
-            validateFieldLatex("option_a", input.optionA(), errors, warnings);
-            validateFieldLatex("option_b", input.optionB(), errors, warnings);
-            validateFieldLatex("option_c", input.optionC(), errors, warnings);
-            validateFieldLatex("option_d", input.optionD(), errors, warnings);
+            validateFieldLatex(input, "question_text", input.questionText(), errors, warnings);
+            validateFieldLatex(input, "option_a", input.optionA(), errors, warnings);
+            validateFieldLatex(input, "option_b", input.optionB(), errors, warnings);
+            validateFieldLatex(input, "option_c", input.optionC(), errors, warnings);
+            validateFieldLatex(input, "option_d", input.optionD(), errors, warnings);
             // Việc 2 (22/10): lỗi LaTeX của lời giải chỉ là cảnh báo, không làm câu format_failed (trừ lệnh LaTeX ngoài $
             // của đầu ra LLM, xem validateExplanationLatex);
             // khi chép vào ngân hàng, lời giải còn lỗi nghiêm trọng được lưu NULL (AssistedKeepService).
@@ -139,10 +139,10 @@ public class FormatChecker {
         }
         checkExplanationDraft(input, errors, warnings);
         if (input.validateLatex()) {
-            validateFieldLatex("question_text", input.questionText(), errors, warnings);
+            validateFieldLatex(input, "question_text", input.questionText(), errors, warnings);
             // Đáp án đã bị loại vì sai dạng thì không báo thêm "LaTeX ngoài $": ghi chú sinh lại chỉ nói đúng cách sửa.
             if (input.saAnswerIsString() && !answerRejected) {
-                validateFieldLatex("answer", answer, errors, warnings);
+                validateFieldLatex(input, "answer", answer, errors, warnings);
             }
             validateExplanationLatex(input, errors, warnings);
         }
@@ -228,9 +228,9 @@ public class FormatChecker {
         }
 
         if (input.validateLatex()) {
-            validateFieldLatex("question_text", input.questionText(), errors, warnings);
+            validateFieldLatex(input, "question_text", input.questionText(), errors, warnings);
             for (int i = 0; i < TF_KEYS.size(); i++) {
-                validateFieldLatex("statement_" + TF_KEYS.get(i), statements.get(i), errors, warnings);
+                validateFieldLatex(input, "statement_" + TF_KEYS.get(i), statements.get(i), errors, warnings);
             }
             validateExplanationLatex(input, errors, warnings);
         }
@@ -297,6 +297,10 @@ public class FormatChecker {
         if (input.llmOutput() && LlmOutputRepair.hasBrokenFormulaLine(value)) {
             errors.add("explanation: " + LlmOutputRepair.MSG_FORMULA_LINE_BROKEN);
         }
+        // 29/11: dấu $ lệch pha làm chữ tiếng Việt có dấu nằm trần trong $...$ (dính chữ): chặn đầu ra LLM để sinh lại.
+        if (input.llmOutput() && LlmOutputRepair.hasBareAccentedLatinInMath(value)) {
+            errors.add("explanation: " + LlmOutputRepair.MSG_BARE_LATIN_IN_MATH);
+        }
     }
 
     /** Từ tiếng Anh đứng riêng ngoài $...$ (2/11): chỉ cảnh báo, câu không bị loại. */
@@ -324,7 +328,8 @@ public class FormatChecker {
         }
     }
 
-    private void validateFieldLatex(String fieldName, String value, List<String> errors, List<String> warnings) {
+    private void validateFieldLatex(QuestionQcInput input, String fieldName, String value,
+                                    List<String> errors, List<String> warnings) {
         if (value == null || value.isBlank()) {
             return;
         }
@@ -334,6 +339,9 @@ public class FormatChecker {
         }
         for (String warning : result.warnings()) {
             warnings.add(fieldName + ": " + warning);
+        }
+        if (input.llmOutput() && LlmOutputRepair.hasBareAccentedLatinInMath(value)) {
+            errors.add(fieldName + ": " + LlmOutputRepair.MSG_BARE_LATIN_IN_MATH);
         }
     }
 }

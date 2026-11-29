@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { ExamQuestionItem } from "../features/exam/types/exam.types";
 import { describeInfoReason } from "../features/exam/types/exam.types";
 import {
+    BARE_LATIN_IN_MATH_ISSUE,
     describeBuildProgress,
     describeFailureReason,
     describeFormatIssue,
@@ -184,5 +185,15 @@ describe("câu cùng dạng trong đề là cờ thông tin (22/11)", () => {
         const line = summarizeQc(generated(["similar_in_exam: I.7"], ["duplicate: 12"]))
             ?.find((l) => l.label === "Trùng câu khác");
         expect(line).toEqual({ label: "Trùng câu khác", value: "có câu gần giống", ok: false });
+    });
+});
+
+describe("dịch lỗi chữ tiếng Việt nằm trần trong $...$ từ hằng backend", () => {
+    it("dùng hằng BARE_LATIN_IN_MATH_ISSUE và dịch sang lời thân thiện, gộp được nhiều chỗ", () => {
+        expect(describeFormatIssue(`explanation: ${BARE_LATIN_IN_MATH_ISSUE}`))
+            .toBe("Ở lời giải có chữ tiếng Việt nằm nhầm trong công thức nên bị dính liền. Thầy/cô xem lại công thức.");
+        expect(describeFormatIssueList([`question_text: ${BARE_LATIN_IN_MATH_ISSUE}`, `explanation: ${BARE_LATIN_IN_MATH_ISSUE}`])).toEqual([
+            "Ở câu dẫn và lời giải có chữ tiếng Việt nằm nhầm trong công thức nên bị dính liền. Thầy/cô xem lại công thức.",
+        ]);
     });
 });
