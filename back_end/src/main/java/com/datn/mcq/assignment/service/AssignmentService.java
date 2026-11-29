@@ -6,6 +6,7 @@ import com.datn.mcq.assignment.dto.AssignmentDtos.ClassDto;
 import com.datn.mcq.assignment.dto.AssignmentDtos.ClassInput;
 import com.datn.mcq.assignment.dto.AssignmentDtos.CreateAssignmentRequest;
 import com.datn.mcq.assignment.dto.AssignmentDtos.DeleteAttemptsResult;
+import com.datn.mcq.assignment.dto.AssignmentDtos.PartScoreDto;
 import com.datn.mcq.assignment.repository.AssignmentRepository;
 import com.datn.mcq.assignment.repository.AssignmentRepository.AnswerRow;
 import com.datn.mcq.assignment.repository.AssignmentRepository.AssignmentRow;
@@ -29,6 +30,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
@@ -54,7 +56,13 @@ public class AssignmentService {
     public static final String ASSIGN_NOT_ALL_KEPT = "ASSIGN_NOT_ALL_KEPT";
     public static final String ASSIGN_SA_KEY_UNSUPPORTED = "ASSIGN_SA_KEY_UNSUPPORTED";
     public static final String ASSIGNMENT_CLOSED = "ASSIGNMENT_CLOSED";
+    public static final String XLSX_CONTENT_TYPE =
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
     static final String INVALID_REQUEST = "INVALID_REQUEST";
+    private static final ZoneId VIETNAM = ZoneId.of("Asia/Ho_Chi_Minh");
+
+    /** File bảng điểm Excel (.xlsx) xuất cho giáo viên sở hữu bài giao. */
+    public record ScoreboardFile(String fileName, byte[] content) {}
 
     static final int MIN_DURATION = 5;
     static final int MAX_DURATION = 180;
@@ -228,6 +236,107 @@ public class AssignmentService {
         return toDto(row, loader.paper(row), true, now());
     }
 
+    /**
+     * Xuất bảng điểm của bài giao ra file {@code .xlsx} (chỉ chủ đề; đề của người khác trả 404). Cờ trùng tính trên TOÀN
+     * BỘ lượt của bài giao trước khi lọc; điểm thang 10 dùng đúng {@link AssignmentPaper#score10}. Không ghi log họ tên.
+     *
+     * @param classLabels tùy chọn: danh sách nhãn lớp thuộc bài giao; rỗng/null = tất cả các lớp; nhãn sai hoặc không
+     *                    thuộc bài giao → 400 {@code INVALID_REQUEST}
+     * @param states      tùy chọn: danh sách trạng thái ({@code submitted}, {@code in_progress}, {@code expired});
+     *                    rỗng/null = tất cả; giá trị khác → 400 {@code INVALID_REQUEST}
+     */
+    @Transactional
+    public ScoreboardFile exportScoreboard(Integer examId, Integer assignmentId, Integer actorId,
+                                           List<String> classLabels, List<String> states) {
+        LocalDateTime now = now();
+        AssignmentRow row = loader.refresh(owned(examId, assignmentId, actorId), now);
+        List<ClassRow> classes = repository.classes(row.id());
+        Set<String> classFilter = parseClassFilter(classLabels, classes);
+        Set<String> stateFilter = parseStateFilter(states);
+
+        AssignmentPaper paper = loader.paper(row);
+        List<AttemptRow> attempts = repository.attempts(row.id());
+        Set<Integer> duplicateIds = AttemptRules.duplicateIds(attempts);
+        Map<Integer, Map<Integer, AnswerRow>> answers = answersByAttempt(row.id());
+
+        List<AttemptRow> ordered = row.nameMode() ? AttemptRules.byClassThenName(attempts) : attempts;
+        List<ScoreboardXlsxWriter.Row> exportRows = new ArrayList<>(ordered.size());
+        for (AttemptRow t : ordered) {
+            String state = AttemptRules.state(row, t, now);
+            if (!classFilter.isEmpty() && !classFilter.contains(t.classLabel())) {
+                continue;
+            }
+            if (!stateFilter.isEmpty() && !stateFilter.contains(state)) {
+                continue;
+            }
+            boolean duplicate = duplicateIds.contains(t.id());
+            if (t.submittedAt() == null) {
+                exportRows.add(new ScoreboardXlsxWriter.Row(t.classLabel(), t.seatNo(), t.studentName(),
+                        null, null, null, null, t.startedAt(), null, state, duplicate));
+            } else {
+                List<PartScoreDto> parts = paper.partScores(answers.getOrDefault(t.id(), Map.of()));
+                int correct = parts.stream().mapToInt(PartScoreDto::correct).sum();
+                int total = parts.stream().mapToInt(PartScoreDto::total).sum();
+                exportRows.add(new ScoreboardXlsxWriter.Row(t.classLabel(), t.seatNo(), t.studentName(),
+                        AssignmentPaper.score10(t.score(), t.maxScore()), t.score(), correct, total,
+                        t.startedAt(), t.submittedAt(), state, duplicate));
+            }
+        }
+
+        List<String> appliedClasses = classes.stream()
+                .map(ClassRow::classLabel)
+                .filter(classFilter::contains)
+                .toList();
+        List<String> appliedStates = List.copyOf(stateFilter);
+        LocalDateTime exportedAt = LocalDateTime.now(VIETNAM);
+        ScoreboardXlsxWriter.Meta meta = new ScoreboardXlsxWriter.Meta(
+                row.title(), row.publicCode(), row.nameMode(), paper.questionCount(), paper.maxScore(),
+                exportedAt, appliedClasses, appliedStates);
+        byte[] content = ScoreboardXlsxWriter.write(meta, exportRows);
+        String fileName = ScoreboardXlsxWriter.fileName(row.title(), row.publicCode(), LocalDate.now(VIETNAM));
+        return new ScoreboardFile(fileName, content);
+    }
+
+    private static Set<String> parseClassFilter(List<String> raw, List<ClassRow> allowedClasses) {
+        if (raw == null || raw.isEmpty()) {
+            return Set.of();
+        }
+        Set<String> allowed = allowedClasses.stream().map(ClassRow::classLabel).collect(Collectors.toSet());
+        Set<String> out = new LinkedHashSet<>();
+        for (String item : raw) {
+            String normalized = AttemptTokens.normalizeClassLabel(item);
+            if (normalized == null || !allowed.contains(normalized)) {
+                throw invalid("Lớp lọc không hợp lệ hoặc không thuộc bài giao.");
+            }
+            out.add(normalized);
+        }
+        return out;
+    }
+
+    private static Set<String> parseStateFilter(List<String> raw) {
+        if (raw == null || raw.isEmpty()) {
+            return Set.of();
+        }
+        Set<String> out = new LinkedHashSet<>();
+        for (String item : raw) {
+            String v = item == null ? "" : item.strip();
+            if (!AttemptRules.SUBMITTED.equals(v) && !AttemptRules.IN_PROGRESS.equals(v)
+                    && !AttemptRules.EXPIRED.equals(v)) {
+                throw invalid("Trạng thái lọc chỉ nhận \"submitted\", \"in_progress\" hoặc \"expired\".");
+            }
+            out.add(v);
+        }
+        return out;
+    }
+
+    private Map<Integer, Map<Integer, AnswerRow>> answersByAttempt(Integer assignmentId) {
+        Map<Integer, Map<Integer, AnswerRow>> answers = new HashMap<>();
+        for (AnswerRow ans : repository.answersOfAssignment(assignmentId)) {
+            answers.computeIfAbsent(ans.attemptId(), k -> new HashMap<>()).put(ans.slotId(), ans);
+        }
+        return answers;
+    }
+
     private AssignmentRow owned(Integer examId, Integer assignmentId, Integer actorId) {
         examSource.requireOwned(examId, actorId);
         return repository.findInExam(assignmentId, examId)
@@ -254,10 +363,7 @@ public class AssignmentService {
         int duplicates = duplicateIds.size();
         List<AttemptDto> rows = null;
         if (withAttempts) {
-            Map<Integer, Map<Integer, AnswerRow>> answers = new HashMap<>();
-            for (AnswerRow ans : repository.answersOfAssignment(a.id())) {
-                answers.computeIfAbsent(ans.attemptId(), k -> new HashMap<>()).put(ans.slotId(), ans);
-            }
+            Map<Integer, Map<Integer, AnswerRow>> answers = answersByAttempt(a.id());
             rows = new ArrayList<>(attempts.size());
             // Chế độ họ tên (25/11): trong lớp sắp theo tên như sổ điểm; chế độ số thứ tự giữ thứ tự của SQL.
             for (AttemptRow t : a.nameMode() ? AttemptRules.byClassThenName(attempts) : attempts) {

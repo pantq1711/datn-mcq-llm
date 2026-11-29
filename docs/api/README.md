@@ -1831,8 +1831,18 @@ giao cũ là `seat`; client cũ không gửi `confirmDuplicate` sẽ nhận 409 
   score}]}]`. Đúng một trong `seatNo` (chế độ `seat`) / `studentName` (chế độ `name`, họ tên học sinh gõ, đã chuẩn hóa khoảng
   trắng) có mặt. Thứ tự: lớp (thứ tự khai) rồi số thứ tự; chế độ `name`: lớp rồi theo tên (chữ cuối), rồi họ và tên đệm (quy
   tắc chữ tiếng Việt). Phần II đếm theo ý. `duplicate = true`: có lượt khác cùng lớp + số thứ tự, hoặc cùng lớp + họ tên (chữ
-  thường, khoảng trắng đã gộp, giữ dấu) (cả hai lượt đều được giữ và đánh dấu, tính lúc đọc). Đây là chỗ duy nhất của API
-  giáo viên có `studentName`.
+  thường, khoảng trắng đã gộp, giữ dấu) (cả hai lượt đều được giữ và đánh dấu, tính lúc đọc). Cùng endpoint xuất bảng điểm
+  bên dưới, đây là hai chỗ duy nhất của API giáo viên có `studentName`.
+- `GET /api/exams/{examId}/assignments/{id}/scoreboard/export?classLabel=&state=` → 200 file Excel `.xlsx`
+  (`application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`, `Cache-Control: no-store`,
+  `Content-Disposition: attachment; filename="bang-diem-<slug>-YYYY-MM-DD.xlsx"`). Tham số lọc tùy chọn, lặp lại được:
+  `classLabel` (nhãn lớp thuộc bài giao, tự chuẩn hóa), `state` (`submitted` | `in_progress` | `expired`); giá trị không hợp lệ
+  hoặc lớp không thuộc bài giao → 400 `INVALID_REQUEST`. Quyền như các endpoint giáo viên khác: chủ bài 200, giáo viên khác
+  404, `ADMIN` 403, chưa đăng nhập 401. Gồm 2 sheet: `Bảng điểm` (bảng thuần: `#`, `Lớp`, `Họ và tên`/`Số thứ tự`,
+  `Điểm (thang 10)` dùng đúng `AssignmentPaper.score10`, `Điểm gốc`, `Số câu/ý đúng`, `Thời điểm nộp`, `Thời gian làm`,
+  `Trạng thái`, `Ghi chú`; cố định dòng 1, autofilter; cờ trùng tính trên toàn bộ lượt trước khi lọc; thoát công thức
+  `= + - @ \t \r`) và `Tổng kết` (thông tin bài giao, bộ lọc, tổng số lượt, số lượt đã nộp, số lượt trùng, điểm TB/cao nhất/
+  thấp nhất thang 10 và ghi chú). Bài chưa có lượt nộp vẫn trả file `.xlsx` hợp lệ (các ô TB/cao nhất/thấp nhất để trống).
 - `POST …/{id}/close` → 200 bài giao; đã đóng thì trả nguyên trạng. Lượt chưa nộp không nộp được nữa.
 - `DELETE …/{id}/attempts/{attemptId}` → 204; 404. Ở mọi trạng thái, kể cả sau khi đóng (dữ liệu giữ tới khi giáo viên xóa).
 - `POST …/{id}/attempts/bulk-delete` thân `{attemptIds: [..]}` (1–500) → 200 `{deleted}`; id không thuộc bài giao bị bỏ qua.

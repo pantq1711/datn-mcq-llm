@@ -6,15 +6,22 @@ import com.datn.mcq.assignment.dto.AssignmentDtos.DeleteAttemptsRequest;
 import com.datn.mcq.assignment.dto.AssignmentDtos.DeleteAttemptsResult;
 import com.datn.mcq.assignment.dto.ItemStatDtos.ItemStatsDto;
 import com.datn.mcq.assignment.service.AssignmentService;
+import com.datn.mcq.assignment.service.AssignmentService.ScoreboardFile;
 import com.datn.mcq.assignment.service.ItemStatService;
 import com.datn.mcq.common.security.CurrentUser;
+import org.springframework.http.CacheControl;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -52,11 +59,30 @@ public class AssignmentController {
 
     /**
      * T3: một bài giao kèm bảng điểm (theo lớp rồi số thứ tự, hoặc rồi tên ở chế độ họ tên; lượt trùng có
-     * {@code duplicate = true}). Chỗ duy nhất của API giáo viên trả họ tên học sinh.
+     * {@code duplicate = true}). Chỗ duy nhất cùng endpoint xuất bảng điểm của API giáo viên trả họ tên học sinh.
      */
     @GetMapping("/{assignmentId}")
     public AssignmentDto get(CurrentUser user, @PathVariable Integer examId, @PathVariable Integer assignmentId) {
         return service.get(examId, assignmentId, user.id());
+    }
+
+    /**
+     * Xuất bảng điểm bài giao ra file Excel ({@code .xlsx}), kèm bộ lọc tùy chọn theo lớp ({@code classLabel}, lặp lại
+     * được) và trạng thái ({@code state}: {@code submitted}, {@code in_progress}, {@code expired}, lặp lại được). Chỉ chủ
+     * đề (giáo viên khác 404, ADMIN 403, chưa đăng nhập 401); {@code Cache-Control: no-store}.
+     */
+    @GetMapping("/{assignmentId}/scoreboard/export")
+    public ResponseEntity<byte[]> exportScoreboard(CurrentUser user, @PathVariable Integer examId,
+                                                   @PathVariable Integer assignmentId,
+                                                   @RequestParam(required = false) List<String> classLabel,
+                                                   @RequestParam(required = false) List<String> state) {
+        ScoreboardFile file = service.exportScoreboard(examId, assignmentId, user.id(), classLabel, state);
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(AssignmentService.XLSX_CONTENT_TYPE))
+                .cacheControl(CacheControl.noStore())
+                .header(HttpHeaders.CONTENT_DISPOSITION,
+                        ContentDisposition.attachment().filename(file.fileName()).build().toString())
+                .body(file.content());
     }
 
     /** T4: đóng tay; đã đóng thì trả nguyên trạng. */
