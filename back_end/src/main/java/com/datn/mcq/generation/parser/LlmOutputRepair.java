@@ -613,6 +613,116 @@ public final class LlmOutputRepair {
     public static final String MSG_FORMULA_LINE_BROKEN =
             "Có dòng công thức bị chia bởi dấu $ giữa biểu thức (thiếu hoặc thừa $)";
 
+    /**
+     * Thông báo lỗi chặn (kiêm gợi ý sinh lại cho LLM trong {@code prompt_note}) khi dấu "$" đặt lệch chỗ làm chữ tiếng
+     * Việt có dấu nằm trần bên trong cặp $...$, khiến công thức nối dính các chữ lại với nhau.
+     */
+    public static final String MSG_BARE_LATIN_IN_MATH =
+            "Có chữ tiếng Việt có dấu nằm trần trong cặp $...$ (dấu $ đặt lệch chỗ); chữ tiếng Việt phải đặt ngoài dấu $ hoặc bọc trong \\text{...}";
+
+    /** Các lệnh chuyển sang chế độ văn bản bên trong công thức Toán; đối số ngoặc nhọn cân bằng của chúng được phép chứa chữ có dấu. */
+    private static final Set<String> MATH_TEXT_COMMANDS = Set.of(
+            "text", "mathrm", "textbf", "textit", "textrm", "mbox", "textnormal");
+
+    /**
+     * True khi bên trong một cặp $...$ hoặc $$...$$ đã đóng có ký tự chữ Latin ngoài ASCII ({@code c > 127},
+     * {@code UnicodeScript.LATIN}) nằm trần ngoài các lệnh văn bản trong {@link #MATH_TEXT_COMMANDS} (29/11: dấu "$" đặt
+     * lệch pha làm cả cụm chữ tiếng Việt bị gom vào math mode và dính liền nhau). Ký hiệu Unicode toán ({@code π, Δ, α,
+     * θ, ×, ², ≈, ≤}...) không thuộc {@code UnicodeScript.LATIN} nên không bị báo nhầm. Dấu "$" lẻ ở cuối không có dấu
+     * đóng thì dừng (bộ kiểm tra LaTeX hiện có xử lý).
+     */
+    public static boolean hasBareAccentedLatinInMath(String text) {
+        if (text == null || text.indexOf('$') < 0) {
+            return false;
+        }
+        int n = text.length();
+        int i = 0;
+        while (i < n) {
+            char c = text.charAt(i);
+            if (c == '\\') {
+                i += 2;
+                continue;
+            }
+            if (c != '$') {
+                i++;
+                continue;
+            }
+            boolean display = i + 1 < n && text.charAt(i + 1) == '$';
+            int open = display ? 2 : 1;
+            int close = findMathClose(text, i + open);
+            if (close < 0) {
+                break;
+            }
+            if (containsBareAccentedLatin(text.substring(i + open, close))) {
+                return true;
+            }
+            boolean two = display && close + 1 < n && text.charAt(close + 1) == '$';
+            i = close + (two ? 2 : 1);
+        }
+        return false;
+    }
+
+    private static boolean containsBareAccentedLatin(String mathContent) {
+        int len = mathContent.length();
+        int k = 0;
+        while (k < len) {
+            char ch = mathContent.charAt(k);
+            if (ch == '\\') {
+                if (k + 1 >= len) {
+                    break;
+                }
+                if (isAsciiLetter(mathContent.charAt(k + 1))) {
+                    String cmd = asciiWord(mathContent, k + 1);
+                    int afterCmd = k + 1 + cmd.length();
+                    if (MATH_TEXT_COMMANDS.contains(cmd)) {
+                        int p = afterCmd;
+                        while (p < len && Character.isWhitespace(mathContent.charAt(p))) {
+                            p++;
+                        }
+                        if (p < len && mathContent.charAt(p) == '{') {
+                            int closeBrace = findBalancedBraceClose(mathContent, p + 1);
+                            if (closeBrace >= 0) {
+                                k = closeBrace + 1;
+                                continue;
+                            }
+                            k = p + 1;
+                            continue;
+                        }
+                    }
+                    k = afterCmd;
+                    continue;
+                }
+                k += 2;
+                continue;
+            }
+            int cp = mathContent.codePointAt(k);
+            if (cp > 127 && Character.UnicodeScript.of(cp) == Character.UnicodeScript.LATIN) {
+                return true;
+            }
+            k += Character.charCount(cp);
+        }
+        return false;
+    }
+
+    /** Vị trí "}" đóng cân bằng của khối mở ngay trước {@code from} (bỏ qua ký tự thoát sau "\"); -1 nếu ngoặc lệch. */
+    private static int findBalancedBraceClose(String s, int from) {
+        int depth = 1;
+        int len = s.length();
+        for (int k = from; k < len; k++) {
+            char c = s.charAt(k);
+            if (c == '\\') {
+                k++;
+                continue;
+            }
+            if (c == '{') {
+                depth++;
+            } else if (c == '}' && --depth == 0) {
+                return k;
+            }
+        }
+        return -1;
+    }
+
     /** Dấu hết câu đứng cuối dòng công thức: nằm ngoài $ ("$= 4(x - 2)(x + 2)$."). */
     private static final String LINE_TAIL_PUNCTUATION = ".,;:!?";
     /** Ký hiệu cho biết dòng là công thức: dấu quan hệ, phép cộng, mũ, chỉ số, so sánh (không tính chữ số trần). */

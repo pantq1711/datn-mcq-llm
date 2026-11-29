@@ -152,6 +152,10 @@ export const ANSWER_FORMAT_START = /^đáp (?:số|án) phải là/i;
 export const ANSWER_FORMAT_MESSAGE =
     "Đáp số phải là số nguyên hoặc số thập phân, tối đa 4 kí tự kể cả dấu trừ và dấu phẩy (ví dụ 12; -3,5; 0,25).";
 
+// Khớp nguyên văn hằng LlmOutputRepair.MSG_BARE_LATIN_IN_MATH ở backend (được FormatCheckerLatinInMathTest kiểm đối chiếu).
+export const BARE_LATIN_IN_MATH_ISSUE =
+    "Có chữ tiếng Việt có dấu nằm trần trong cặp $...$ (dấu $ đặt lệch chỗ); chữ tiếng Việt phải đặt ngoài dấu $ hoặc bọc trong \\text{...}";
+
 /**
  * Đáp án câu trả lời ngắn mà YoungMix nhận được (26/11): số nguyên hoặc thập phân, tối đa 4 ký tự tính cả dấu "-" và ",",
  * như quy tắc STRICT của backend (docs/contract/enums.md, quyết định 27/10): bỏ cặp $...$ bao cả chuỗi, "−" thành "-",
@@ -299,6 +303,9 @@ function formatIssueParts(issue: string): FormatIssueParts {
     }
     if (detail.startsWith("Lệnh ")) {
         return placed("unknown-command", (p) => `Công thức ở ${p} có ký hiệu lạ, có thể gõ sai. Thầy/cô xem lại công thức.`);
+    }
+    if (detail === BARE_LATIN_IN_MATH_ISSUE || detail.startsWith("Có chữ tiếng Việt có dấu nằm trần trong cặp $...$")) {
+        return placed("text-in-math", (p) => `Ở ${p} có chữ tiếng Việt nằm nhầm trong công thức nên bị dính liền. Thầy/cô xem lại công thức.`);
     }
     if (field === "answer") {
         if (ANSWER_FORMAT_START.test(detail)) {
