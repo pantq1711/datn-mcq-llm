@@ -52,6 +52,18 @@
     margin-top: 16px;
 }
 
+.assignment-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 12px;
+}
+
+.assignment-filter-select {
+    min-width: 200px;
+}
+
 .assignment-bulk {
     display: flex;
     align-items: center;
@@ -207,6 +219,10 @@
 
     .assignment-grid {
         grid-template-columns: minmax(0, 1fr);
+    }
+
+    .assignment-filter-select {
+        width: 100%;
     }
 
     .assignment-bulk {

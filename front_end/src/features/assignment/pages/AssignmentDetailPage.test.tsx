@@ -191,3 +191,121 @@ describe("AssignmentDetailPage: tab Phân tích câu", () => {
         expect(mocked.getItemStats).not.toHaveBeenCalled();
     });
 });
+
+describe("AssignmentDetailPage: bộ lọc bảng điểm và xuất Excel (.xlsx)", () => {
+    function namedRow(
+        attemptId: number,
+        classLabel: string,
+        studentName: string,
+        state: AttemptRow["state"],
+        duplicate = false
+    ): AttemptRow {
+        return {
+            attemptId,
+            classLabel,
+            studentName,
+            state,
+            duplicate,
+            startedAt: "2026-11-20T09:00:00",
+            ...(state === "submitted" ? { submittedAt: "2026-11-20T09:30:00", score: 1.5, score10: 7.5 } : {}),
+        };
+    }
+
+    it("nút Xuất Excel gọi API xuất toàn bộ khi chưa chọn bộ lọc và tải file về", async () => {
+        const user = userEvent.setup();
+        const createUrl = vi.fn(() => "blob:scoreboard");
+        const revokeUrl = vi.fn();
+        vi.stubGlobal("URL", { ...URL, createObjectURL: createUrl, revokeObjectURL: revokeUrl });
+
+        mocked.getAssignment.mockResolvedValue(
+            makeAssignment({
+                identityMode: "name",
+                classes: [
+                    { classLabel: "8A1", size: 35 },
+                    { classLabel: "8A2", size: 36 },
+                ],
+                attempts: [
+                    namedRow(1, "8A1", "Nguyễn Văn An", "submitted"),
+                    namedRow(2, "8A2", "Trần Thị Bình", "in_progress"),
+                ],
+            })
+        );
+        mocked.exportAssignmentScoreboard.mockResolvedValue({
+            blob: new Blob(["xlsx"]),
+            filename: "bang-diem-de-test-2026-11-29.xlsx",
+        });
+
+        renderPage();
+        const exportBtn = await screen.findByRole("button", { name: /Xuất Excel/i });
+        await user.click(exportBtn);
+
+        await waitFor(() =>
+            expect(mocked.exportAssignmentScoreboard).toHaveBeenCalledWith("5", "7", {
+                classLabels: [],
+                states: [],
+            })
+        );
+        expect(createUrl).toHaveBeenCalled();
+        expect(revokeUrl).toHaveBeenCalledWith("blob:scoreboard");
+        vi.unstubAllGlobals();
+    });
+
+    it("lọc theo lớp và trạng thái cập nhật bảng và truyền đúng tham số khi bấm Xuất Excel", async () => {
+        const user = userEvent.setup();
+        const createUrl = vi.fn(() => "blob:filtered");
+        const revokeUrl = vi.fn();
+        vi.stubGlobal("URL", { ...URL, createObjectURL: createUrl, revokeObjectURL: revokeUrl });
+
+        mocked.getAssignment.mockResolvedValue(
+            makeAssignment({
+                identityMode: "name",
+                classes: [
+                    { classLabel: "8A1", size: 35 },
+                    { classLabel: "8A2", size: 36 },
+                ],
+                attempts: [
+                    namedRow(1, "8A1", "Nguyễn Văn An", "submitted", true),
+                    namedRow(2, "8A1", "Phạm Thị Chi", "in_progress"),
+                    namedRow(3, "8A2", "Trần Thị Bình", "submitted"),
+                ],
+            })
+        );
+        mocked.exportAssignmentScoreboard.mockResolvedValue({
+            blob: new Blob(["xlsx"]),
+            filename: "bang-diem-filtered.xlsx",
+        });
+
+        renderPage();
+        await screen.findByText("Nguyễn Văn An");
+        expect(screen.getByText("Phạm Thị Chi")).toBeInTheDocument();
+        expect(screen.getByText("Trần Thị Bình")).toBeInTheDocument();
+
+        // Chọn lớp 8A1
+        const classSelect = screen.getByLabelText("Lọc theo lớp");
+        await user.click(classSelect);
+        await user.click(await screen.findByTitle("8A1"));
+
+        await waitFor(() => expect(screen.queryByText("Trần Thị Bình")).not.toBeInTheDocument());
+        expect(screen.getByText("Nguyễn Văn An")).toBeInTheDocument();
+        expect(screen.getByText("Phạm Thị Chi")).toBeInTheDocument();
+
+        // Chọn thêm trạng thái Đã nộp
+        const stateSelect = screen.getByLabelText("Lọc theo trạng thái");
+        await user.click(stateSelect);
+        const submittedOptions = await screen.findAllByTitle("Đã nộp");
+        await user.click(submittedOptions[submittedOptions.length - 1]);
+
+        await waitFor(() => expect(screen.queryByText("Phạm Thị Chi")).not.toBeInTheDocument());
+        expect(screen.getByText("Nguyễn Văn An")).toBeInTheDocument();
+        expect(screen.getByText("Trùng tên")).toBeInTheDocument();
+
+        await user.click(screen.getByRole("button", { name: /Xuất Excel/i }));
+        await waitFor(() =>
+            expect(mocked.exportAssignmentScoreboard).toHaveBeenCalledWith("5", "7", {
+                classLabels: ["8A1"],
+                states: ["submitted"],
+            })
+        );
+        vi.unstubAllGlobals();
+    });
+});
