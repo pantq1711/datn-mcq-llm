@@ -1,5 +1,6 @@
 package com.datn.mcq.exam.export;
 
+import com.datn.mcq.config.ExamScoringProperties;
 import com.datn.mcq.enums.Difficulty;
 import com.datn.mcq.enums.ExamStatus;
 import com.datn.mcq.enums.Option;
@@ -20,6 +21,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 
 import javax.xml.parsers.DocumentBuilderFactory;
 import java.io.ByteArrayInputStream;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -103,6 +105,49 @@ class ExamSpecBuilderTest {
     private static ExamItemDto missing(int cellId, int slotNo, String part, QuestionType type, String state) {
         return new ExamItemDto(nextSlot++, cellId, slotNo, part, "x", type, state, null, null, null, null, null, null,
                 null, null, null, null, null, null, null, false, List.of());
+    }
+
+    private static ExamItemDto sa(int cellId, int slotNo, Difficulty level) {
+        return new ExamItemDto(nextSlot++, cellId, slotNo, "III", "x", QuestionType.SA, "ready", "generated", null, 300,
+                "Tính giá trị.", null, null, null, null, null, "42", null, "Lời giải.", level, false, List.of());
+    }
+
+    private static ExamViewDto examWithCounts(int mcqCount, int tfCount, int saCount) {
+        List<ExamItemDto> partI = new ArrayList<>();
+        for (int k = 1; k <= mcqCount; k++) {
+            partI.add(mcq(11, k, Difficulty.EASY));
+        }
+        List<ExamItemDto> partII = new ArrayList<>();
+        for (int k = 1; k <= tfCount; k++) {
+            partII.add(tf(14, k));
+        }
+        List<ExamItemDto> partIII = new ArrayList<>();
+        for (int k = 1; k <= saCount; k++) {
+            partIII.add(sa(15, k, Difficulty.HARD));
+        }
+        return new ExamViewDto(25, "MT2611181200025", "Đề kiểm tra", "teacher", ExamStatus.DRAFT, 8,
+                LocalDateTime.of(2026, 11, 18, 8, 0), "ready", 0,
+                List.of(new PartDto("I", mcqCount, mcqCount, partI),
+                        new PartDto("II", tfCount, tfCount, partII),
+                        new PartDto("III", saCount, saCount, partIII)),
+                "matrix");
+    }
+
+    /** Kiểm tra định dạng dấu phẩy thập phân (tối đa 2 chữ số thập phân) và chuyển về giá trị số BigDecimal. */
+    private static List<BigDecimal> parseFormattedPercents(List<String> percents) {
+        List<BigDecimal> out = new ArrayList<>();
+        for (String value : percents) {
+            if (value.isEmpty()) {
+                continue;
+            }
+            assertTrue(value.matches("\\d+(,\\d{1,2})?"), "sai định dạng phần trăm dấu phẩy (tối đa 2 chữ số): " + value);
+            out.add(new BigDecimal(value.replace(',', '.')));
+        }
+        return out;
+    }
+
+    private static BigDecimal sum(List<BigDecimal> values) {
+        return values.stream().reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
     private static ExamViewDto exam() {
@@ -252,6 +297,111 @@ class ExamSpecBuilderTest {
         assertFalse(t.essayNote());
     }
 
+    /** Tổng 7,0 điểm (≤ 10): giữ nguyên công thức điểm × 10 theo mẫu Công văn 7991 và có ghi chú tự luận. */
+    @Test
+    void tongBayDiemGiuCongThucCongVan7991() {
+        SpecTable t = ExamSpecBuilder.table(examWithCounts(12, 2, 4), cells(), ExamMarkdownBuilder.DEFAULT_SCORING);
+        assertEquals(List.of("3,0", "2,0", "2,0", ""), t.points());
+        assertEquals(List.of("30", "20", "20", ""), t.percents());
+        assertEquals(List.of(new BigDecimal("30"), new BigDecimal("20"), new BigDecimal("20")),
+                parseFormattedPercents(t.percents()));
+        assertTrue(t.essayNote());
+    }
+
+    /** Tổng 10,5 điểm (1,5 + 6 + 3): chia tỉ lệ theo tổng 10,5, tổng phần trăm đúng 100%. */
+    @Test
+    void tongMuoiPhayNamChiaTiLeDungMotTramPhanTram() {
+        SpecTable t = ExamSpecBuilder.table(examWithCounts(6, 6, 6), cells(), ExamMarkdownBuilder.DEFAULT_SCORING);
+        assertEquals(List.of("1,5", "6,0", "3,0", ""), t.points());
+        assertEquals(List.of("14,29", "57,14", "28,57", ""), t.percents());
+        List<BigDecimal> numeric = parseFormattedPercents(t.percents());
+        assertEquals(List.of(new BigDecimal("14.29"), new BigDecimal("57.14"), new BigDecimal("28.57")), numeric);
+        assertEquals(0, sum(numeric).compareTo(new BigDecimal("100.00")), "tổng phải bằng 100,00%");
+        assertFalse(t.essayNote());
+    }
+
+    /** Tổng 12 điểm (4 + 4 + 4): phép chia tuần hoàn, phần dư bằng nhau (1/3), tie-break theo thứ tự cột. */
+    @Test
+    void tongMuoiHaiChiaTuanHoanHoaPhanDuTheoThuTuCot() {
+        SpecTable t = ExamSpecBuilder.table(examWithCounts(16, 4, 8), cells(), ExamMarkdownBuilder.DEFAULT_SCORING);
+        assertEquals(List.of("4,0", "4,0", "4,0", ""), t.points());
+        assertEquals(List.of("33,34", "33,33", "33,33", ""), t.percents());
+        List<BigDecimal> numeric = parseFormattedPercents(t.percents());
+        assertEquals(List.of(new BigDecimal("33.34"), new BigDecimal("33.33"), new BigDecimal("33.33")), numeric);
+        assertEquals(0, sum(numeric).compareTo(new BigDecimal("100.00")));
+        assertFalse(t.essayNote());
+    }
+
+    /** Tổng 12 điểm (2 + 5 + 5): làm tròn độc lập cho 100,01%, phần dư đều bằng 2/3, 2 cột đầu nhận +0,01%. */
+    @Test
+    void lamTronDocLapVuotMotTramHoaPhanDuOnDinh() {
+        SpecTable t = ExamSpecBuilder.table(examWithCounts(8, 5, 10), cells(), ExamMarkdownBuilder.DEFAULT_SCORING);
+        assertEquals(List.of("2,0", "5,0", "5,0", ""), t.points());
+        assertEquals(List.of("16,67", "41,67", "41,66", ""), t.percents());
+        List<BigDecimal> numeric = parseFormattedPercents(t.percents());
+        assertEquals(List.of(new BigDecimal("16.67"), new BigDecimal("41.67"), new BigDecimal("41.66")), numeric);
+        assertEquals(0, sum(numeric).compareTo(new BigDecimal("100.00")));
+        assertFalse(t.essayNote());
+    }
+
+    /** Làm tròn độc lập vượt 100% (100,01%) và thiếu 100% (99,99%) với các phần dư khác nhau. */
+    @Test
+    void lamTronDocLapVuotHoacThieuMotTramPhanBoPhanDuLonNhat() {
+        // 14,25 = 3,75 + 5,0 + 5,5: làm tròn độc lập 26,32 + 35,09 + 38,60 = 100,01%; phần dư: 8,25 < 9,25 < 11,00.
+        SpecTable over = ExamSpecBuilder.table(examWithCounts(15, 5, 11), cells(), ExamMarkdownBuilder.DEFAULT_SCORING);
+        assertEquals(List.of("3,75", "5,0", "5,5", ""), over.points());
+        assertEquals(List.of("26,31", "35,09", "38,6", ""), over.percents());
+        List<BigDecimal> overNum = parseFormattedPercents(over.percents());
+        assertEquals(List.of(new BigDecimal("26.31"), new BigDecimal("35.09"), new BigDecimal("38.6")), overNum);
+        assertEquals(0, sum(overNum).compareTo(new BigDecimal("100.00")));
+
+        // 13,5 = 2,0 + 6,0 + 5,5: làm tròn độc lập 14,81 + 44,44 + 40,74 = 99,99%; phần dư: 6,5 > 6,0 > 1,0.
+        SpecTable under = ExamSpecBuilder.table(examWithCounts(8, 6, 11), cells(), ExamMarkdownBuilder.DEFAULT_SCORING);
+        assertEquals(List.of("2,0", "6,0", "5,5", ""), under.points());
+        assertEquals(List.of("14,82", "44,44", "40,74", ""), under.percents());
+        List<BigDecimal> underNum = parseFormattedPercents(under.percents());
+        assertEquals(List.of(new BigDecimal("14.82"), new BigDecimal("44.44"), new BigDecimal("40.74")), underNum);
+        assertEquals(0, sum(underNum).compareTo(new BigDecimal("100.00")));
+    }
+
+    /** Tổng điểm bằng 0 (không có câu hoặc bảng điểm 0): không chia, không phát sinh ArithmeticException. */
+    @Test
+    void tongBangKhongAnToanKhongChia() {
+        SpecTable empty = ExamSpecBuilder.table(examWithCounts(0, 0, 0), cells(), ExamMarkdownBuilder.DEFAULT_SCORING);
+        assertEquals(List.of("", "", "", ""), empty.points());
+        assertEquals(List.of("", "", "", ""), empty.percents());
+        assertTrue(empty.essayNote());
+
+        ExamScoringProperties zeroScoring = new ExamScoringProperties(BigDecimal.ZERO, BigDecimal.ZERO,
+                List.of(BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO));
+        SpecTable zeroScored = ExamSpecBuilder.table(examWithCounts(2, 1, 0), cells(), zeroScoring);
+        assertEquals(List.of("0,0", "0,0", "", ""), zeroScored.points());
+        assertEquals(List.of("0", "0", "", ""), zeroScored.percents());
+        assertEquals(List.of(BigDecimal.ZERO, BigDecimal.ZERO), parseFormattedPercents(zeroScored.percents()));
+        assertTrue(zeroScored.essayNote());
+    }
+
+    /** Kiểm tra trực tiếp giá trị số BigDecimal từ percentValues (tổng 10,5; chia tuần hoàn; vượt/thiếu 100%; tổng 0). */
+    @Test
+    void giaTriSoPercentValuesChinhXacVaTongDungMotTram() {
+        List<BigDecimal> tenHalf = ExamSpecBuilder.percentValues(
+                List.of(new BigDecimal("1.5"), new BigDecimal("6.0"), new BigDecimal("3.0")),
+                new BigDecimal("10.5"));
+        assertEquals(List.of(new BigDecimal("14.29"), new BigDecimal("57.14"), new BigDecimal("28.57")), tenHalf);
+        assertEquals(new BigDecimal("100.00"), sum(tenHalf));
+
+        List<BigDecimal> twelveEqual = ExamSpecBuilder.percentValues(
+                List.of(new BigDecimal("4.0"), new BigDecimal("4.0"), new BigDecimal("4.0")),
+                new BigDecimal("12.0"));
+        assertEquals(List.of(new BigDecimal("33.34"), new BigDecimal("33.33"), new BigDecimal("33.33")), twelveEqual);
+        assertEquals(new BigDecimal("100.00"), sum(twelveEqual));
+
+        List<BigDecimal> zeroTotal = ExamSpecBuilder.percentValues(
+                List.of(BigDecimal.ZERO, BigDecimal.ZERO), BigDecimal.ZERO);
+        assertEquals(0, zeroTotal.get(0).compareTo(BigDecimal.ZERO));
+        assertEquals(0, zeroTotal.get(1).compareTo(BigDecimal.ZERO));
+    }
+
     // ---------------------------------------------------------------- Markdown / openxml
 
     private static String markdown() {
@@ -393,5 +543,32 @@ class ExamSpecBuilderTest {
         assertTrue(footer.contains("w:pos=\"" + ExamPage.LANDSCAPE_TEXT_WIDTH_TWIPS + "\""),
                 "tab phải của chân trang ở lề phải trang ngang");
         assertFalse(footer.contains("Mã đề") || footer.contains("Đáp án"), footer);
+    }
+
+    /** Trích nguyên hàng {@code <w:tr>...</w:tr>} chứa nhãn "Tỉ lệ %". */
+    private static String percentRowXml(String xml) {
+        int labelIdx = xml.lastIndexOf("Tỉ lệ %");
+        int rowStart = xml.lastIndexOf("<w:tr", labelIdx);
+        int rowEnd = xml.indexOf("</w:tr>", labelIdx) + "</w:tr>".length();
+        return xml.substring(rowStart, rowEnd);
+    }
+
+    /** Khối openxml bảng bản đặc tả phản ánh đúng hàng "Tỉ lệ %" khi tổng điểm > 10. */
+    @Test
+    void openxmlBangPhanAnhDungTiLeKhiTongVuotMuoi() {
+        String md = ExamSpecBuilder.build(examWithCounts(6, 6, 6), cells(), header(),
+                ExamMarkdownBuilder.DEFAULT_SCORING, TODAY);
+        assertEquals(List.of("Tỉ lệ %", "14,29", "57,14", "28,57"), texts(percentRowXml(md)));
+    }
+
+    /** File DOCX thật (word/document.xml) phản ánh đúng giá trị tỉ lệ khi tổng điểm > 10. */
+    @Test
+    void docxXmlPhanAnhDungTiLeKhiTongVuotMuoi() throws Exception {
+        String md = ExamSpecBuilder.build(examWithCounts(6, 6, 6), cells(), header(),
+                ExamMarkdownBuilder.DEFAULT_SCORING, TODAY);
+        byte[] file = new PandocRunner(pandoc().get()).markdownToDocx(md, EquationFormat.OMML,
+                new ExamDocxOptions(null, ExportContent.SPEC)).content();
+        String xml = PandocTestSupport.documentXml(file);
+        assertEquals(List.of("Tỉ lệ %", "14,29", "57,14", "28,57"), texts(percentRowXml(xml)));
     }
 }
