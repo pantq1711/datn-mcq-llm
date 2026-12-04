@@ -50,21 +50,23 @@ public class DedupService {
             for (Object[] row : repository.findShortAnswerDedupCandidateRows(
                     subject.questionId(), scope.runId(), scope.comparableRunIds(), scope.creatorUserId())) {
                 candidates.add(DedupCandidate.shortAnswer(
-                        ((Number) row[0]).intValue(), (String) row[1], (String) row[2]));
+                        ((Number) row[0]).intValue(), (String) row[1], (String) row[2], (String) row[3]));
             }
         } else if (subject.questionType() == QuestionType.TF) {
             // GĐ3: đề dẫn và 4 ý (không gồm nhãn).
             for (Object[] row : repository.findTrueFalseDedupCandidateRows(
                     subject.questionId(), scope.runId(), scope.comparableRunIds(), scope.creatorUserId())) {
                 candidates.add(DedupCandidate.trueFalse(((Number) row[0]).intValue(), (String) row[1],
-                        java.util.Arrays.asList((String) row[2], (String) row[3], (String) row[4], (String) row[5])));
+                        java.util.Arrays.asList((String) row[2], (String) row[3], (String) row[4], (String) row[5]),
+                        (String) row[6]));
             }
         } else if (subject.questionType() == QuestionType.MCQ) {
             for (Object[] row : repository.findDedupCandidateRows(
                     subject.questionId(), scope.runId(), scope.comparableRunIds(), scope.creatorUserId())) {
                 candidates.add(new DedupCandidate(
                         ((Number) row[0]).intValue(),
-                        (String) row[1], (String) row[2], (String) row[3], (String) row[4], (String) row[5]));
+                        (String) row[1], (String) row[2], (String) row[3], (String) row[4], (String) row[5],
+                        (String) row[6]));
             }
         } else {
             return DedupOutcome.error("Dedup chưa hỗ trợ dạng câu " + subject.questionType().getDbValue());
