@@ -53,10 +53,18 @@ public interface QualityCheckResultRepository extends JpaRepository<QualityCheck
      * </ul>
      * {@code comparableRunIds} do nơi gọi tính theo purpose (experiment: chỉ run đó; production: run production
      * cùng môn), không được rỗng. V4: chỉ lấy câu mcq (chỉ so trùng cùng dạng, quyết định 11 ngày 22/10).
-     * Mỗi dòng: id, question_text, option_a, option_b, option_c, option_d.
+     * Mỗi dòng: id, question_text, option_a, option_b, option_c, option_d, image_key (H7, phương án 2A: chỉ đọc metadata
+     * {@code sha256}, không đọc cột BYTEA {@code data}, khớp {@code QuestionImageService.imageKeysBySourceQuestion}).
      */
     @Query(value = """
-            SELECT g.id, g.question_text, g.option_a, g.option_b, g.option_c, g.option_d
+            SELECT g.id, g.question_text, g.option_a, g.option_b, g.option_c, g.option_d,
+                   COALESCE(
+                       (SELECT string_agg(CAST(qi.sha256 AS text), ',' ORDER BY qi.role COLLATE "C" ASC, qi.ordinal ASC)
+                        FROM question_image qi
+                        WHERE qi.generated_question_id = g.id
+                          AND qi.role <> 'solution'),
+                       ''
+                   ) AS image_key
             FROM generated_question g
             LEFT JOIN bank_item bi ON bi.source_question_id = g.id
             WHERE g.id <> :questionId
@@ -94,10 +102,17 @@ public interface QualityCheckResultRepository extends JpaRepository<QualityCheck
 
     /**
      * Ứng viên so trùng của câu Trả lời ngắn (V4): cùng phạm vi và điều kiện như
-     * {@link #findDedupCandidateRows}, nhưng chỉ lấy câu sa. Mỗi dòng: id, question_text, sa_answer.
+     * {@link #findDedupCandidateRows}, nhưng chỉ lấy câu sa. Mỗi dòng: id, question_text, sa_answer, image_key.
      */
     @Query(value = """
-            SELECT g.id, g.question_text, g.sa_answer
+            SELECT g.id, g.question_text, g.sa_answer,
+                   COALESCE(
+                       (SELECT string_agg(CAST(qi.sha256 AS text), ',' ORDER BY qi.role COLLATE "C" ASC, qi.ordinal ASC)
+                        FROM question_image qi
+                        WHERE qi.generated_question_id = g.id
+                          AND qi.role <> 'solution'),
+                       ''
+                   ) AS image_key
             FROM generated_question g
             LEFT JOIN bank_item bi ON bi.source_question_id = g.id
             WHERE g.id <> :questionId
@@ -135,7 +150,7 @@ public interface QualityCheckResultRepository extends JpaRepository<QualityCheck
 
     /**
      * Ứng viên so trùng của câu Đúng/Sai (GĐ3): cùng phạm vi và điều kiện như {@link #findDedupCandidateRows}, chỉ
-     * lấy câu tf; đọc (chỉ đọc) 4 ý từ generated_question_statement. Mỗi dòng: id, question_text, ý a, b, c, d.
+     * lấy câu tf; đọc (chỉ đọc) 4 ý từ generated_question_statement. Mỗi dòng: id, question_text, ý a, b, c, d, image_key.
      */
     @Query(value = """
             SELECT g.id, g.question_text,
@@ -146,7 +161,14 @@ public interface QualityCheckResultRepository extends JpaRepository<QualityCheck
                    (SELECT s.statement_text FROM generated_question_statement s
                      WHERE s.question_id = g.id AND s.position = 'c'),
                    (SELECT s.statement_text FROM generated_question_statement s
-                     WHERE s.question_id = g.id AND s.position = 'd')
+                     WHERE s.question_id = g.id AND s.position = 'd'),
+                   COALESCE(
+                       (SELECT string_agg(CAST(qi.sha256 AS text), ',' ORDER BY qi.role COLLATE "C" ASC, qi.ordinal ASC)
+                        FROM question_image qi
+                        WHERE qi.generated_question_id = g.id
+                          AND qi.role <> 'solution'),
+                       ''
+                   ) AS image_key
             FROM generated_question g
             LEFT JOIN bank_item bi ON bi.source_question_id = g.id
             WHERE g.id <> :questionId

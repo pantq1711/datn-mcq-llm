@@ -410,7 +410,7 @@ class QcOrchestratorStatusTest {
     /** Một dòng ứng viên trùng nội dung với validInput (thứ tự phương án khác). */
     private static Object[] duplicateCandidateRow(int id) {
         return new Object[]{id, "Nghiệm của phương trình $\\frac{x}{2} = 1$ là:",
-                "$x = 0$", "$x = 4$", "$x = 1$", "$x = 2$"};
+                "$x = 0$", "$x = 4$", "$x = 1$", "$x = 2$", ""};
     }
 
     private void assertNoDedupRowSaved() {
