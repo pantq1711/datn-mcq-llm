@@ -34,7 +34,7 @@ Một nguồn thứ cấp (soande.vn) ghi Phụ lục 2 "không có chân bảng
 | 9 cột TNKQ | `exam_slot` của đề theo ô và mức của ô (`difficulty`; tf: `statement_difficulties` từng ý) | trống |
 | 3 cột Tự luận | không có dữ liệu | trống (D3) |
 | Tổng số câu | cộng theo cột | 0 để trống |
-| Tổng số điểm / Tỉ lệ % | `ExamScore.perQuestion` × số chỗ của phần; tỉ lệ = điểm × 10 | dạng không có câu, Tự luận: trống |
+| Tổng số điểm / Tỉ lệ % | `ExamScore.perQuestion` × số chỗ của phần; tổng ≤ 10 thì tỉ lệ = điểm × 10, tổng > 10 thì chia tỉ lệ điểm / tổng × 100 (tối đa 2 chữ số thập phân, phân bổ phần dư lớn nhất theo thứ tự cột để tổng đúng 100%) | dạng không có câu, Tự luận: trống |
 
 - Đề sinh theo bài (W1-4) có ma trận ẩn `kind = lesson`: yêu cầu cần đạt mặc định ("Nhận biết được kiến thức cơ bản của
   bài: …") in nguyên văn. Đề không gắn ma trận (dữ liệu cũ, không có ở chế độ giáo viên): 409 `SPEC_UNAVAILABLE`.

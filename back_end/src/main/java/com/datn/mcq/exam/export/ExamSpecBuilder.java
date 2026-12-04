@@ -69,6 +69,7 @@ public final class ExamSpecBuilder {
     static final int COLUMNS = 12;
     private static final List<String> PARTS = List.of("I", "II", "III");
     private static final BigDecimal FULL_SCORE = BigDecimal.TEN;
+    private static final BigDecimal BASIS_POINTS_TOTAL = BigDecimal.valueOf(10_000);
     private static final ZoneId VIETNAM = ZoneId.of("Asia/Ho_Chi_Minh");
 
     /** Bề rộng cột (twips), cộng lại đúng bề rộng chữ của trang ngang. */
@@ -227,24 +228,78 @@ public final class ExamSpecBuilder {
         for (int total : totals) {
             totalCounts.add(total == 0 ? "" : Integer.toString(total));
         }
-        List<String> points = new ArrayList<>();
-        List<String> percents = new ArrayList<>();
+        List<BigDecimal> partSums = new ArrayList<>(PARTS.size());
+        List<String> points = new ArrayList<>(PARTS.size() + 1);
         for (String partName : PARTS) {
             int n = view.parts().stream().filter(p -> partName.equals(p.part())).mapToInt(p -> p.items().size()).sum();
             BigDecimal each = ExamScore.perQuestion(partName, scoring);
             if (n == 0 || each == null) {
+                partSums.add(null);
                 points.add("");
-                percents.add("");
                 continue;
             }
             BigDecimal sum = each.multiply(BigDecimal.valueOf(n));
+            partSums.add(sum);
             points.add(ExamMarkdownBuilder.totalPoints(sum));
-            percents.add(ExamMarkdownBuilder.points(sum.multiply(BigDecimal.TEN)));
         }
         points.add("");
+        BigDecimal total = ExamScore.total(view.parts(), scoring);
+        List<String> percents = new ArrayList<>(PARTS.size() + 1);
+        for (BigDecimal percent : percentValues(partSums, total)) {
+            percents.add(percent == null ? "" : ExamMarkdownBuilder.points(percent));
+        }
         percents.add("");
-        boolean essayNote = ExamScore.total(view.parts(), scoring).compareTo(FULL_SCORE) < 0;
+        boolean essayNote = total.compareTo(FULL_SCORE) < 0;
         return new SpecTable(rows, totalCounts, points, percents, essayNote);
+    }
+
+    /**
+     * Tỉ lệ % của từng phần TNKQ (null cho phần không có câu).
+     * Khi tổng điểm ≤ 10 (kể cả 0): giữ công thức điểm × 10 theo mẫu Công văn 7991, không chia.
+     * Khi tổng điểm > 10: tính điểm / tổng × 100 đến đơn vị 0,01% bằng phương pháp phần dư lớn nhất (Hamilton),
+     * hòa phần dư theo thứ tự cột hiện tại để tổng luôn đúng 100,00%.
+     */
+    static List<BigDecimal> percentValues(List<BigDecimal> partSums, BigDecimal total) {
+        int size = partSums.size();
+        List<BigDecimal> result = new ArrayList<>(Collections.nCopies(size, null));
+        if (total.compareTo(FULL_SCORE) <= 0) {
+            for (int i = 0; i < size; i++) {
+                BigDecimal sum = partSums.get(i);
+                if (sum != null) {
+                    result.set(i, sum.multiply(BigDecimal.TEN));
+                }
+            }
+            return result;
+        }
+
+        int[] basisPoints = new int[size];
+        BigDecimal[] remainders = new BigDecimal[size];
+        List<Integer> activeIndices = new ArrayList<>(size);
+        int floorSum = 0;
+        for (int i = 0; i < size; i++) {
+            BigDecimal sum = partSums.get(i);
+            if (sum == null) {
+                continue;
+            }
+            BigDecimal[] qr = sum.multiply(BASIS_POINTS_TOTAL).divideAndRemainder(total);
+            int quotient = qr[0].intValueExact();
+            basisPoints[i] = quotient;
+            remainders[i] = qr[1];
+            floorSum += quotient;
+            activeIndices.add(i);
+        }
+
+        int leftover = 10_000 - floorSum;
+        activeIndices.sort(Comparator.<Integer, BigDecimal>comparing(i -> remainders[i]).reversed()
+                .thenComparingInt(Integer::intValue));
+        for (int k = 0; k < leftover && k < activeIndices.size(); k++) {
+            basisPoints[activeIndices.get(k)]++;
+        }
+
+        for (int i : activeIndices) {
+            result.set(i, BigDecimal.valueOf(basisPoints[i], 2));
+        }
+        return result;
     }
 
     /** "- Biết: …" cho từng mức hàng dùng, theo Biết, Hiểu, Vận dụng; câu trùng hệt nhau một lần; thiếu thì "—". */
