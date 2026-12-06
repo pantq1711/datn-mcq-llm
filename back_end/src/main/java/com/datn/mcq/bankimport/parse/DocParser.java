@@ -38,8 +38,9 @@ public final class DocParser {
     private static final Pattern HEADING = Pattern.compile("^\\s*PH[ẦA]N\\s+(I{1,3})\\b", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
     private static final Pattern AD = Pattern.compile("(tài liệu được chia sẻ|website|https?://|www\\.|\\.edu\\.vn)",
             Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+    // Tách phần đứng trước nhãn (có thể chứa ảnh) để khi kết xuất chỉ bỏ chữ của nhãn.
     private static final Pattern SOLUTION = Pattern.compile(
-            "^[\\s\\uE001\\uFFFC]*(?:(?:Hướng\\s+dẫn\\s+giải|Lời\\s+giải|Hướng\\s+dẫn|HDG)\\s*[:.]?|Giải\\s*:)\\s*",
+            "^(?<lead>[\\s\\uE001\\uFFFC]*)(?:(?:Hướng\\s+dẫn\\s+giải|Lời\\s+giải|Hướng\\s+dẫn|HDG)\\s*[:.]?|Giải\\s*:)\\s*",
             Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
     private static final Pattern ANSWER_SA = Pattern.compile("^[\\s\\uE001\\uFFFC]*Đáp\\s+số\\s*[:.]?\\s*",
             Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
@@ -47,7 +48,7 @@ public final class DocParser {
             Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
     private static final Pattern ANSWER_TF = Pattern.compile("^\\s*Đáp\\s+án\\s*:\\s*((?:[ĐS]\\s*){4})\\s*$",
             Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
-    private static final Pattern STATEMENT_LABEL = Pattern.compile("^[\\s\\uE001]*[a-dA-D]\\s*[).]\\s*");
+    private static final Pattern STATEMENT_LABEL = Pattern.compile("^(?<lead>[\\s\\uE001]*)[a-dA-D]\\s*[).]\\s*");
     private static final Pattern OPTION_LABEL = Pattern.compile("(?<![^\\s\\u00A0\\uE001\\uFFFC])([ABCD])\\s*[.)]");
     private static final Pattern NUMERIC = Pattern.compile("^-?\\d+(?:[.,]\\d+)?$");
     /** Chữ giữ chỗ của mẫu còn sót sau nhãn mức ("[NB] Câu hỏi…"). */
@@ -324,8 +325,8 @@ public final class DocParser {
         for (int i = 0; i < paras.size(); i++) {
             RichText rt = paras.get(i).text();
             Matcher m = SOLUTION.matcher(rt.s);
-            int omit = i == 0 && m.find() ? m.end() : 0;
-            String s = c.render(rt, "solution", 0, omit);
+            String s = i == 0 && m.find()
+                    ? c.render(rt, "solution", m.end("lead"), m.end()) : c.render(rt, "solution");
             if (!s.isEmpty()) {
                 lines.add(s);
             }
@@ -698,9 +699,10 @@ public final class DocParser {
             }
             RichText rt = RichText.join(parts);
             Matcher lm = STATEMENT_LABEL.matcher(rt.s);
-            int omit = lm.find() ? lm.end() : 0;
             String key = String.valueOf((char) ('a' + k));
-            Statement st = new Statement(key, c.render(rt, "statement_" + key.toLowerCase(Locale.ROOT), 0, omit).replace("\n", " "));
+            String role = "statement_" + key;
+            String text = lm.find() ? c.render(rt, role, lm.end("lead"), lm.end()) : c.render(rt, role);
+            Statement st = new Statement(key, text.replace("\n", " "));
             q.statements.add(st);
             boolean y = rt.hasYellow(0, rt.length());
             yellow.add(y);
