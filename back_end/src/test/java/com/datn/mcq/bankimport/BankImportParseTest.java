@@ -295,6 +295,51 @@ class BankImportParseTest {
     }
 
     @Test
+    void hinhTruocNhanYDungSaiKhongMatKhiBoNhan() throws IOException {
+        DocxBuilder d = new DocxBuilder();
+        d.p("PHẦN II. CÂU TRẮC NGHIỆM ĐÚNG SAI");
+        d.numbered(DocxBuilder.cy("[TH]"), DocxBuilder.t(" Xét các khẳng định sau."));
+        DocxBuilder.Cell blank = DocxBuilder.cell();
+        d.table(List.of(
+                List.of(DocxBuilder.cell(DocxBuilder.cellParas(d.drawing("png", VALID_PNG_1X1, 5, 4),
+                        DocxBuilder.t("a) Đoạn AB dài 4 cm."))), blank, blank),
+                List.of(DocxBuilder.cell(DocxBuilder.cellParas(DocxBuilder.t("b) Đoạn AB dài 2 cm."))), blank, blank),
+                List.of(DocxBuilder.cell(DocxBuilder.cellParas(DocxBuilder.t("c) Đoạn AB ngắn hơn 5 cm."))), blank, blank),
+                List.of(DocxBuilder.cell(DocxBuilder.cellParas(DocxBuilder.t("d) Đoạn AB dài 8 cm."))), blank, blank)));
+        d.p("Đáp án: Đ S Đ S");
+
+        ParsedDoc doc = parse(d.bytes(), FixtureDoc.FILE_NAME);
+        ImportItem item = item(ImportPreviewBuilder.build(doc, List.of()), "tf-001");
+        assertFalse(item.blocking(), item.flags().toString());
+        assertEquals(List.of(true, false, true, false), item.statements().stream().map(s -> s.label()).toList());
+        assertEquals("Xét các khẳng định sau.", item.stem());
+        assertEquals(List.of("⟦img1⟧ Đoạn AB dài 4 cm.", "Đoạn AB dài 2 cm.",
+                "Đoạn AB ngắn hơn 5 cm.", "Đoạn AB dài 8 cm."), item.statements().stream().map(s -> s.text()).toList(),
+                "Ảnh phải ở ý a; cờ xem trước hiện có: " + item.flags());
+        assertEquals(List.of("statement_a"), doc.questions().getFirst().images.stream().map(im -> im.role).toList());
+        assertTrue(item.flags().contains(ImportFlags.HAS_FIGURE));
+    }
+
+    @Test
+    void hinhHaiBenNhanLoiGiaiGiuDungThuTuKhiBoNhan() throws IOException {
+        DocxBuilder d = new DocxBuilder();
+        d.p("PHẦN I. CÂU TRẮC NGHIỆM");
+        d.numbered(DocxBuilder.cy("[NB]"), DocxBuilder.t(" Chọn kết quả đúng."));
+        d.p(DocxBuilder.t("A. "), DocxBuilder.y("1")).p("B. 2").p("C. 3").p("D. 4");
+        d.p(d.drawing("png", VALID_PNG_1X1, 5, 4), DocxBuilder.t("Lời giải: Bước một."),
+                d.drawing("png", VALID_PNG_1X1, 6, 4), DocxBuilder.t("Bước hai."));
+
+        ParsedDoc doc = parse(d.bytes(), FixtureDoc.FILE_NAME);
+        ImportItem item = item(ImportPreviewBuilder.build(doc, List.of()), "mcq-001");
+        assertFalse(item.blocking(), item.flags().toString());
+        assertEquals("Chọn kết quả đúng.", item.stem());
+        assertEquals("⟦img1⟧\nBước một.\n⟦img2⟧\nBước hai.", item.explanation());
+        var images = doc.questions().getFirst().images;
+        assertEquals(List.of("solution", "solution"), images.stream().map(im -> im.role).toList());
+        assertEquals(List.of(5.0, 6.0), images.stream().map(im -> im.widthCm).toList());
+    }
+
+    @Test
     void kyTuNgoacVuongKepTrongWordBiThoatThanhNgoacVuongDon() throws IOException {
         DocxBuilder d = new DocxBuilder();
         d.p("PHẦN I. CÂU TRẮC NGHIỆM");
